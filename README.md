@@ -73,3 +73,8 @@ Environment variables (Vercel project settings):
 | `EDITOR_PASSWORD` | shared editor password; required for the editor in production |
 
 Routes: `/` shelf of published books · `/kniha/<id>` reader · `/editor` engineer editor.
+
+## 5. Hosting
+
+Vercel project `taktik-inter` (linked to this repository) with the Blob store `taktik-inter-blob`
+(region fra1) connected; `BLOB_READ_WRITE_TOKEN` is set by the connection. Every push deploys.
