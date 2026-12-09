@@ -160,9 +160,10 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .rd-page { position: relative; flex: 0 0 auto; }
 .rd-page-inner { position: relative; z-index: 1; background: #fff; }
 .rd-page-inner > img { display: block; width: 100%; height: auto; }
-.hot { position: absolute; border: 2px solid transparent; border-radius: 6px; background: transparent; padding: 0; }
-.hot:hover, .hot:focus-visible { border-color: var(--orange); background: rgba(255,102,26,.06); }
-.hot .lupa { position: absolute; right: 6px; top: 4px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.25); color: var(--orange); }
+.rd-page-inner { container-type: inline-size; }
+.lupa { position: absolute; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; margin-top: -2px; padding: 0; border: 0; border-radius: 999px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.25); color: var(--orange); }
+.lupa.l { left: 0.6%; } .lupa.r { right: 0.6%; }
+.lupa:hover, .lupa:focus-visible { background: var(--orange); color: #fff; }
 .mark { position: absolute; display: grid; place-items: center; width: 56px; height: 46px; border: 0; padding: 0; background: var(--orange); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.2); transition: transform .15s; z-index: 0; }
 .mark.l { right: 100%; border-radius: 12px 0 0 12px; padding-right: 6px; }
 .mark.r { left: 100%; border-radius: 0 12px 12px 0; padding-left: 6px; }
@@ -199,11 +200,12 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .zoom-crop { position: relative; overflow: hidden; container-type: inline-size; border: 1px solid #e6e6e6; border-radius: 10px; background: #fff; }
 .zoom-crop > img { position: absolute; max-width: none; height: auto; }
 .zoom-noimg { position: absolute; inset: 0; display: grid; place-items: center; color: #666; }
-.sol { position: absolute; padding: 0 1px; border: 0; border-radius: 3px; line-height: 1.05; white-space: nowrap; overflow: visible; text-align: left; font-weight: 700; color: transparent; background: #ffcc00; }
+.sol { position: absolute; z-index: 1; padding: 0 1px; border: 0; border-radius: 3px; line-height: 1.05; white-space: nowrap; overflow: visible; text-align: left; font-weight: 700; color: transparent; background: transparent; cursor: pointer; }
+.sol.hint { background: #ffcc00; }
 .sol.open.text { background: rgba(255,255,255,.88); color: var(--sol); }
 .sol.open.line { background: var(--sol); }
 .sol.open.shape { background: transparent; outline: 2px solid var(--sol); }
-.sol:not(.open):hover { background: #ffb800; }
+.sol.hint:not(.open):hover { background: #ffb800; }
 
 @media (max-width: 900px) {
   .ed-body { grid-template-columns: 1fr; }

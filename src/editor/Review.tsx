@@ -173,7 +173,7 @@ export function Review({ d, query }: { d: DraftApi; query: URLSearchParams }) {
                   <button className="btn small" onClick={() => nudge(ex.id, "b", 10)} aria-label="Dolní okraj dolů">↓ dolní</button>
                 </div>
                 <div className="cap" style={{ marginTop: 12 }}>Náhled pro učitele (klikněte na žluté pole)</div>
-                <ExerciseZoom key={`${ex.id}-${ex.box.join()}`} page={page} exercise={ex} solutions={byEx.get(ex.id) ?? []} teacher />
+                <ExerciseZoom key={`${ex.id}-${ex.box.join()}`} page={page} exercise={ex} solutions={byEx.get(ex.id) ?? []} teacher hints />
               </div>
             )}
           </div>

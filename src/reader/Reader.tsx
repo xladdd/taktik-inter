@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { assign } from "../import/idml";
-import { ExerciseZoom } from "../components/ExerciseZoom";
+import { ExerciseZoom, SolutionLayer } from "../components/ExerciseZoom";
 import { BonusFrame } from "../components/BonusFrame";
 import { api } from "../lib/api";
 import { spreadsOf } from "../lib/book";
@@ -32,6 +32,7 @@ export function Reader({ id, query }: { id: string; query: URLSearchParams }) {
   const [pop, setPop] = useState<"toc" | "bonus" | null>(null);
   const [open, setOpen] = useState<{ page: number; ex: string } | null>(null);
   const [revealAll, setRevealAll] = useState(false);
+  const [revealPage, setRevealPage] = useState(false);
   const [bonus, setBonus] = useState<Bonus | null>(null);
   const vp = useViewport();
   const narrow = vp.w < 760;
@@ -46,8 +47,9 @@ export function Reader({ id, query }: { id: string; query: URLSearchParams }) {
   const pos = Math.min(Math.max((Number(query.get("s")) || 1) - 1, 0), Math.max(0, (book?.pages.length ?? 1) - 1));
   const si = Math.max(0, spreads.findIndex((s) => s.includes(pos)));
   const spread = spreads[si] ?? [];
-  const goSpread = (i: number) => { const s = spreads[Math.min(Math.max(i, 0), spreads.length - 1)]; if (s) navigate(`/kniha/${id}?s=${s[0] + 1}`, true); };
-  const goPage = (p: number) => { navigate(`/kniha/${id}?s=${p + 1}`, true); setPop(null); };
+  const goSpread = (i: number) => {
+    setRevealPage(false); const s = spreads[Math.min(Math.max(i, 0), spreads.length - 1)]; if (s) navigate(`/kniha/${id}?s=${s[0] + 1}`, true); };
+  const goPage = (p: number) => { setRevealPage(false); navigate(`/kniha/${id}?s=${p + 1}`, true); setPop(null); };
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -113,11 +115,12 @@ export function Reader({ id, query }: { id: string; query: URLSearchParams }) {
                   ))}
                   <div className="rd-page-inner" style={{ aspectRatio: `${p.w} / ${p.h}` }}>
                     {p.img && <img src={p.img} alt={`Strana ${p.name}`} draggable={false} />}
+                    {teacher && <SolutionLayer key={`${pi}-${revealPage}`} solutions={p.exercises.flatMap((e) => byEx.get(e.id) ?? [])} frame={[0, 0, p.w, p.h]} revealAll={revealPage} />}
                     {p.exercises.map((e) => (
-                      <button key={e.id} className="hot" aria-label={`Zvětšit úlohu ${e.n} na straně ${p.name}${(byEx.get(e.id)?.length ?? 0) ? ", má řešení" : ""}`}
+                      <button key={e.id} className={`lupa ${side}`} aria-label={`Zvětšit úlohu ${e.n} na straně ${p.name}`} title={`Zvětšit úlohu ${e.n}`}
                         onClick={() => { setOpen({ page: pi, ex: e.id }); setRevealAll(false); }}
-                        style={{ left: `${(e.box[0] / p.w) * 100}%`, top: `${(e.box[1] / p.h) * 100}%`, width: `${((e.box[2] - e.box[0]) / p.w) * 100}%`, height: `${((e.box[3] - e.box[1]) / p.h) * 100}%` }}>
-                        <span className="lupa"><Icon d="M15 15l6 6M10 7v6M7 10h6M16.5 10a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z" size={15} w={2.6} /></span>
+                        style={{ top: `${(e.box[1] / p.h) * 100}%` }}>
+                        <Icon d="M15 15l6 6M10 7v6M7 10h6M16.5 10a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z" size={15} w={2.6} />
                       </button>
                     ))}
                   </div>
@@ -135,7 +138,8 @@ export function Reader({ id, query }: { id: string; query: URLSearchParams }) {
           <span style={{ fontSize: 13, whiteSpace: "nowrap" }}>str. <b>{spread.map((i) => book.pages[i].name).join("–")}</b> / {book.pages[book.pages.length - 1].name}</span>
           <input type="range" min={0} max={Math.max(0, spreads.length - 1)} value={si} onChange={(e) => goSpread(Number(e.target.value))} aria-label="Přejít na stranu" />
         </div>
-        <span className="rd-hint">{teacher ? "Učitel: v lupě lze odkrývat řešení" : "Žák: řešení jsou skrytá"}</span>
+        <span className="rd-hint">{teacher ? "Učitel: klikněte na místo odpovědi a řešení se odkryje" : "Žák: řešení jsou skrytá"}</span>
+        {teacher && <button className="pill" aria-pressed={revealPage} onClick={() => setRevealPage((v) => !v)}>{revealPage ? "Skrýt řešení" : "Odkrýt vše"}</button>}
         <button className="pill" aria-expanded={pop === "bonus"} onClick={() => setPop(pop === "bonus" ? null : "bonus")}>Bonusy <span className="count">{book.bonuses.length}</span></button>
       </footer>
 
@@ -173,7 +177,7 @@ export function Reader({ id, query }: { id: string; query: URLSearchParams }) {
               <button className="ib" style={{ background: "#f2f2f2", fontSize: 20 }} aria-label="Zavřít" onClick={() => setOpen(null)} autoFocus>×</button>
             </div>
             <ExerciseZoom key={`${openedEx.id}-${revealAll}`} page={opened} exercise={openedEx} solutions={assign(opened).byEx.get(openedEx.id) ?? []} teacher={teacher} revealAll={revealAll} />
-            <p style={{ margin: "10px 0 0", fontSize: 13, color: "#4d4d4d" }}>{teacher ? "Klikněte na žluté pole a odkryje se jedno řešení." : "Řešení jsou dostupná v režimu učitele."}</p>
+            <p style={{ margin: "10px 0 0", fontSize: 13, color: "#4d4d4d" }}>{teacher ? "Klikněte na místo odpovědi a odkryje se." : "Řešení jsou dostupná v režimu učitele."}</p>
           </div>
         </div>
       )}
