@@ -72,6 +72,13 @@ book on the same platform.
   get no solutions; the log says so). Text frames reveal their text; lines/shapes reveal a
   coloured mark. A solution belongs to the exercise box that
   contains its centre, else the nearest box at the same height; otherwise it is flagged.
+- Solution appearance: by default the reveal is the IDML text or a coloured mark. If the PDF
+  was exported with "Create Acrobat Layers", the app finds the solutions layer in it (same
+  name rule), renders the page images without it and, for pages with solutions, a second
+  image with it; each reveal then shows that image cut out at the solution's box (circles,
+  lines, colouring exactly as printed). A PDF without layers can be paired with a second,
+  optional "PDF s řešením" exported with the solutions layer visible (on import or later in
+  Podklady).
 - Chapter name: paragraph style `NADPIS VPRAVO ROH` (or any style named *kapitola/chapter*), on
   the page or its master; otherwise the short text that only some master pages carry (text on
   most masters, like the book title, is skipped; capitals and shorter text preferred);

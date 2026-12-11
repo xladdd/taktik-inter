@@ -20,38 +20,59 @@ async function readIdml(file: File): Promise<IdmlFiles> {
   return out;
 }
 
-/** Renders PDF pages (cropped to trim) and uploads them; calls onPage after each one. */
+/**
+ * Renders PDF pages (cropped to trim) and uploads them; calls onPage after each one.
+ * With `solutions`, the PDF is the one exported with the solutions layer visible: only the
+ * large image is kept (no thumbnail). A PDF that keeps InDesign layers ("Create Acrobat
+ * Layers") serves both: pages are drawn without the solutions layer, and pages with
+ * solutions are drawn a second time with it (reported through onSol).
+ */
 async function renderAndUpload(
   file: File, book: Pick<Book, "id" | "pages">, storage: Session["storage"],
   onProgress: (done: number, total: number) => void,
-  onPage: (index: number, img: string, thumb: string) => void,
-): Promise<{ info: PdfInfo; notes: string[] }> {
+  onPage: (index: number, img: string, thumb: string | null) => void,
+  solutions = false,
+  onSol?: (index: number, img: string) => void,
+): Promise<{ info: PdfInfo; notes: string[]; layered: boolean }> {
   const { openPdf, renderPage } = await import("../import/pdf");
   const first = book.pages[0];
   const pdf = await openPdf(file, { w: first.w, h: first.h }, book.pages.map((p) => p.text));
-  const notes = [...pdf.notes];
-  const todo = pdf.plan.map((p, i) => ({ p, i })).filter((x) => x.p);
+  const layered = !!pdf.layerCfg;
+  const notes = (solutions ? pdf.notes.map((n) => `PDF s řešením – ${n.charAt(0).toLowerCase()}${n.slice(1)}`) : [...pdf.notes]);
+  const hasSol = (i: number) => book.pages[i].solutions.length > 0;
+  // Pages without solutions look the same in both PDFs: skip them.
+  const todo = pdf.plan.map((p, i) => ({ p, i })).filter((x) => x.p && (!solutions || hasSol(x.i)));
   const total = todo.length;
   const stamp = Date.now().toString(36);
-  let pending: Promise<void> = Promise.resolve();
+  let pending: Promise<unknown> = Promise.resolve();
   let done = 0;
   for (const { p, i } of todo) {
-    const { full, thumb } = await renderPage(pdf, p!.page, p!.box);
-    await pending; // at most one page uploading while the next renders
     const n = String(i + 1).padStart(3, "0");
+    const solName = `books/${book.id}/pages/p${n}-${stamp}-r.jpg`;
+    if (solutions) {
+      const { full } = await renderPage(pdf, p!.page, p!.box, layered ? "show" : undefined);
+      await pending; // at most one page uploading while the next renders
+      pending = uploadFile(storage, solName, full, "image/jpeg").then((img) => { onPage(i, img, null); onProgress(++done, total); });
+      continue;
+    }
+    const { full, thumb } = await renderPage(pdf, p!.page, p!.box, layered ? "hide" : undefined);
+    const sol = layered && onSol && hasSol(i) ? (await renderPage(pdf, p!.page, p!.box, "show")).full : null;
+    await pending;
     pending = Promise.all([
       uploadFile(storage, `books/${book.id}/pages/p${n}-${stamp}.jpg`, full, "image/jpeg"),
       uploadFile(storage, `books/${book.id}/pages/p${n}-${stamp}-t.jpg`, thumb, "image/jpeg"),
-    ]).then(([img, th]) => { onPage(i, img, th); onProgress(++done, total); });
+      sol ? uploadFile(storage, solName, sol, "image/jpeg") : null,
+    ]).then(([img, th, r]) => { onPage(i, img, th); if (r) onSol!(i, r); onProgress(++done, total); });
   }
   await pending;
   await pdf.close();
-  return { info: pdf.info, notes };
+  return { info: pdf.info, notes, layered };
 }
 
 export function NewBook({ session }: { session: Session }) {
   const [idml, setIdml] = useState<File | null>(null);
   const [pdf, setPdf] = useState<File | null>(null);
+  const [solPdf, setSolPdf] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [log, setLog] = useState<string[]>([]);
   const [progress, setProgress] = useState<[number, number] | null>(null);
@@ -86,14 +107,26 @@ export function NewBook({ session }: { session: Session }) {
       add("Kniha založena. Převádím strany PDF na obrázky (ořez na čistý formát)…");
       const pages: Page[] = book.pages;
       let lastSave = 0;
-      const { info, notes: pdfNotes } = await renderAndUpload(pdf, book, session.storage, (d, t) => {
+      const { info, notes: pdfNotes, layered } = await renderAndUpload(pdf, book, session.storage, (d, t) => {
         setProgress([d, t]);
         if (d - lastSave >= 15) { lastSave = d; api.save({ ...book, pages }).catch(() => {}); }
-      }, (i, img, thumb) => { pages[i] = { ...pages[i], img, thumb }; });
+      }, (i, img, thumb) => { pages[i] = { ...pages[i], img, thumb: thumb ?? undefined }; }, false,
+      (i, img) => { pages[i] = { ...pages[i], imgSol: img }; });
       pdfNotes.forEach(add);
       const pdfNote = `Ořez na čistý formát ${mm(info.trim[2] - info.trim[0])} × ${mm(info.trim[3] - info.trim[1])} mm`;
       add(pdfNote);
-      await api.save({ ...book, pages, pdf: info, log: [...notes, ...pdfNotes, pdfNote] });
+      let log = [...notes, ...pdfNotes, pdfNote];
+      let pdfSol: PdfInfo | undefined = layered ? info : undefined;
+      if (solPdf && !layered) {
+        await api.save({ ...book, pages, pdf: info, log });
+        add("Převádím PDF s řešením…");
+        const res = await renderAndUpload(solPdf, book, session.storage, (d, t) => setProgress([d, t]),
+          (i, img) => { pages[i] = { ...pages[i], imgSol: img }; }, true);
+        res.notes.forEach(add);
+        pdfSol = res.info;
+        log = [...log, ...res.notes];
+      }
+      await api.save({ ...book, pages, pdf: info, pdfSol, log });
       add("Hotovo.");
       navigate(`/editor/${book.id}/podklady`);
     } catch (e) {
@@ -113,8 +146,12 @@ export function NewBook({ session }: { session: Session }) {
               <input type="file" accept=".idml" onChange={(e) => setIdml(e.target.files?.[0] ?? null)} disabled={busy} />
             </label>
             <label className="drop grow" style={{ flexBasis: 220 }}>
-              <b className="bitter">PDF stran (.pdf)</b><br /><span style={{ fontSize: 11, color: "var(--muted)" }}>Tiskové i běžné, strany i dvoustrany; značky se oříznou, obálka se přeskočí</span>
+              <b className="bitter">PDF stran (.pdf)</b><br /><span style={{ fontSize: 11, color: "var(--muted)" }}>Tiskové i běžné, strany i dvoustrany; značky se oříznou, obálka se přeskočí. S vrstvami Acrobatu se z něj vezmou i řešení.</span>
               <input type="file" accept="application/pdf,.pdf" onChange={(e) => setPdf(e.target.files?.[0] ?? null)} disabled={busy} />
+            </label>
+            <label className="drop grow" style={{ flexBasis: 220 }}>
+              <b className="bitter">PDF s řešením (.pdf)</b> <span style={{ fontSize: 11, color: "var(--muted)" }}>nepovinné</span><br /><span style={{ fontSize: 11, color: "var(--muted)" }}>Jen když PDF nemá vrstvy: stejné PDF se zapnutou vrstvou řešení. Učitel uvidí řešení přesně jako v tištěné knize.</span>
+              <input type="file" accept="application/pdf,.pdf" onChange={(e) => setSolPdf(e.target.files?.[0] ?? null)} disabled={busy} />
             </label>
           </div>
           <p style={{ fontSize: 12, color: "var(--muted)" }}>Soubory se zpracují přímo v tomto prohlížeči. Na server se nahrají jen obrázky stran a zjištěná struktura. Velké PDF (80+ MB) může trvat několik minut; nechte okno otevřené.</p>
@@ -145,13 +182,27 @@ export function Sources({ d }: { d: DraftApi }) {
     [String(bonusSlots(book).length), "míst pro bonus (à 3 strany)", "info"],
   ];
 
+  async function uploadSolutions(file: File) {
+    setBusy(true); setMsg(null);
+    try {
+      const { info, notes } = await renderAndUpload(file, book, d.session.storage, (a, t) => setProgress([a, t]), (i, img) => {
+        d.update((b) => ({ ...b, pages: b.pages.map((p) => (p.index === i ? { ...p, imgSol: img } : p)) }));
+      }, true);
+      d.update((b) => ({ ...b, pdfSol: info, log: [...b.log, `PDF s řešením: ${info.name}`, ...notes] }));
+      await d.flush();
+      setMsg({ kind: "ok", text: "Řešení se teď v čítance odkrývají přesně tak, jak vypadají ve vrstvě řešení." });
+    } catch (e) { setMsg({ kind: "err", text: (e as Error).message }); } finally { setBusy(false); }
+  }
+
   async function replace(file: File) {
     setBusy(true); setMsg(null);
     try {
-      const { info, notes } = await renderAndUpload(file, book, d.session.storage, (a, t) => setProgress([a, t]), (i, img, thumb) => {
-        d.update((b) => ({ ...b, pages: b.pages.map((p) => (p.index === i ? { ...p, img, thumb } : p)) }));
+      const { info, notes, layered } = await renderAndUpload(file, book, d.session.storage, (a, t) => setProgress([a, t]), (i, img, thumb) => {
+        d.update((b) => ({ ...b, pages: b.pages.map((p) => (p.index === i ? { ...p, img, thumb: thumb ?? undefined } : p)) }));
+      }, false, (i, img) => {
+        d.update((b) => ({ ...b, pages: b.pages.map((p) => (p.index === i ? { ...p, imgSol: img } : p)) }));
       });
-      d.update((b) => ({ ...b, pdf: info, log: [...b.log, `Nahrazeno PDF: ${info.name}`, ...notes] }));
+      d.update((b) => ({ ...b, pdf: info, ...(layered ? { pdfSol: info } : {}), log: [...b.log, `Nahrazeno PDF: ${info.name}`, ...notes] }));
       await d.flush();
       setMsg({ kind: "ok", text: "Obrázky stran jsou nahrazené. Úlohy, výřezy, řešení i bonusy zůstaly." });
     } catch (e) { setMsg({ kind: "err", text: (e as Error).message }); } finally { setBusy(false); }
@@ -187,6 +238,16 @@ export function Sources({ d }: { d: DraftApi }) {
             <input type="file" accept="application/pdf,.pdf" className="sr" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) replace(f); e.target.value = ""; }} />
           </label>
           <p style={{ fontSize: 11, color: "var(--muted)" }}>Výměna PDF zachová úlohy, výřezy, řešení i bonusy. Přepočítají se jen obrázky stran.</p>
+          <div className="cap" style={{ marginTop: 14 }}>Řešení · PDF s vrstvou řešení</div>
+          {book.pdfSol ? (
+            <dl className="kv"><dt>{book.pdfSol.name}</dt><dd>{mb(book.pdfSol.size)}</dd>
+              <dt>Stran s obrázkem řešení</dt><dd>{book.pages.filter((x) => x.imgSol).length} z {book.pages.filter((x) => x.solutions.length).length}</dd></dl>
+          ) : <p style={{ fontSize: 12 }}>{solutions ? "Zatím ne: řešení se odkrývají jen jako text a vyznačená místa." : "Kniha nemá vrstvu řešení."}</p>}
+          {solutions > 0 && <label className="btn" style={{ width: "100%", marginTop: 8 }}>
+            {busy ? "Převádím…" : book.pdfSol ? "Nahradit PDF s řešením" : "Nahrát PDF s řešením"}
+            <input type="file" accept="application/pdf,.pdf" className="sr" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadSolutions(f); e.target.value = ""; }} />
+          </label>}
+          {solutions > 0 && <p style={{ fontSize: 11, color: "var(--muted)" }}>Nejjednodušší: v InDesignu při exportu PDF zaškrtněte „Vytvořit vrstvy Acrobatu“ (Create Acrobat Layers) a nahrajte toto PDF místo původního. Jinak exportujte PDF se zapnutou vrstvou řešení a nahrajte ho sem. Učitel pak po kliknutí uvidí řešení přesně jako v tištěné knize: zakroužkování, čáry, vybarvení i text.</p>}
           {progress && busy && <><div className="progress"><i style={{ width: `${(progress[0] / progress[1]) * 100}%` }} /></div><div style={{ fontSize: 12 }} role="status">Strana {progress[0]} / {progress[1]}</div></>}
           {msg && <div className={`msg ${msg.kind}`} role="status">{msg.text}</div>}
         </div>

@@ -5,7 +5,7 @@ import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { Box, PdfInfo } from "../lib/types";
 import { allTrims } from "./trim";
-import { alignPages, pageSlots } from "./match";
+import { alignPages, pageSlots, SOLUTION_LAYER } from "./match";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -19,7 +19,12 @@ export interface OpenPdf {
   /** For each IDML page: PDF page number (1-based) and the page area in PDF space, or null. */
   plan: ({ page: number; box: Box } | null)[];
   notes: string[];
+  /** Optional-content (Acrobat layer) ids of the solutions layer, when the PDF keeps InDesign layers. */
+  solLayers: string[];
+  /** Layer visibility configs: solutions hidden / shown (only when solLayers is non-empty). */
+  layerCfg?: { hide: ReturnType<pdfjs.PDFDocumentProxy["getOptionalContentConfig"]>; show: ReturnType<pdfjs.PDFDocumentProxy["getOptionalContentConfig"]> };
 }
+
 
 /**
  * Opens the PDF and works out where each IDML page is in it: single pages or spreads,
@@ -61,10 +66,24 @@ export async function openPdf(file: File, pageSize: { w: number; h: number }, id
   const missing = plan.map((p, i) => (p ? 0 : i + 1)).filter(Boolean);
   if (missing.length) notes.push(`Pozor: pro ${missing.length} stran IDML se v PDF nenašla odpovídající strana: ${ranges(missing)}.`);
   if (confidence < 0.1) notes.push("Pozor: text PDF se s IDML téměř neshoduje (převedené písmo do křivek?). Strany se párovaly podle pořadí; zkontrolujte je.");
+  // "Create Acrobat Layers" in InDesign's PDF export keeps the layers as optional content.
+  const solLayers: string[] = [];
+  const oc = await doc.getOptionalContentConfig();
+  for (const [id, g] of oc) if (SOLUTION_LAYER.test(String(g?.name ?? "").normalize("NFC"))) solLayers.push(id);
+  let layerCfg: OpenPdf["layerCfg"];
+  if (solLayers.length) {
+    const cfg = async (show: boolean) => {
+      const c = await doc.getOptionalContentConfig();
+      for (const id of solLayers) c.setVisibility(id, show, false);
+      return c;
+    };
+    layerCfg = { hide: cfg(false), show: cfg(true) };
+    notes.push("PDF obsahuje vrstvu řešení: strany se vykreslí bez ní a řešení se odkryjí přesně jako v tištěné knize.");
+  }
   const first = plan.find(Boolean);
   const trim = first?.box ?? (slots[0]?.box ?? [0, 0, pageSize.w, pageSize.h]);
   return {
-    doc, close: () => task.destroy(), plan, notes,
+    doc, close: () => task.destroy(), plan, notes, solLayers, layerCfg,
     info: { name: file.name, size: file.size, kind: marked ? "print" : "export", trim, pages: doc.numPages, renderWidth: RENDER_WIDTH, unused },
   };
 }
@@ -81,7 +100,7 @@ const ranges = (ns: number[]) => {
 };
 
 /** Renders one page area (PDF space), e.g. a trimmed page or half of a spread, as a large JPEG plus a thumbnail. */
-export async function renderPage(pdf: OpenPdf, pageNumber: number, box: Box): Promise<{ full: Blob; thumb: Blob }> {
+export async function renderPage(pdf: OpenPdf, pageNumber: number, box: Box, layer?: "hide" | "show"): Promise<{ full: Blob; thumb: Blob }> {
   const page = await pdf.doc.getPage(pageNumber);
   const view = page.view as Box;
   const [tx0, ty0, tx1, ty1] = box;
@@ -97,7 +116,8 @@ export async function renderPage(pdf: OpenPdf, pageNumber: number, box: Box): Pr
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+  const optionalContentConfigPromise = layer && pdf.layerCfg ? pdf.layerCfg[layer] : undefined;
+  await page.render({ canvas, canvasContext: ctx, viewport, optionalContentConfigPromise }).promise;
   page.cleanup();
   const thumbCanvas = document.createElement("canvas");
   thumbCanvas.width = THUMB_WIDTH;

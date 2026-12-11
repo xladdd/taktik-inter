@@ -36,6 +36,8 @@ export interface Page {
   h: number;
   img?: string;
   thumb?: string;
+  /** The same page with the solutions layer visible (from the "PDF s řešením"). */
+  imgSol?: string;
   exercises: Exercise[];
   solutions: Solution[];
   reviewed?: boolean;
@@ -77,6 +79,8 @@ export interface Book {
   updatedAt: string;
   idml: { name: string; size: number };
   pdf?: PdfInfo;
+  /** PDF exported with the solutions layer visible; answers are revealed as cut-outs of it. */
+  pdfSol?: PdfInfo;
   chapters: Chapter[];
   pages: Page[];
   bonuses: Bonus[];

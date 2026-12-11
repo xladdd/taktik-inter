@@ -68,3 +68,6 @@ export function alignPages(idml: string[], slots: string[]): Alignment {
   }
   return { slotOf, confidence: matched ? total / matched : 0 };
 }
+
+/** Name of the solutions layer ("Řešení", "RESENI", …), in the IDML and in a layered PDF. */
+export const SOLUTION_LAYER = /[rř]e[sš]en[ií]/iu;

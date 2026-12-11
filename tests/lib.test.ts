@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detectTrim } from "../src/import/trim";
-import { alignPages, pageSlots } from "../src/import/match";
+import { alignPages, pageSlots, SOLUTION_LAYER } from "../src/import/match";
 import { bonusPrompt, bonusSlots, bonusTitleFromHtml, suggestIdeas } from "../src/lib/bonus";
 import { slugify, spreadsOf } from "../src/lib/book";
 import type { Book, Page } from "../src/lib/types";
@@ -98,5 +98,12 @@ describe("alignPages", () => {
   });
   it("places pages without text by order", () => {
     expect(alignPages(["alfa beta", "", "gama delta"], ["alfa beta", "obrázek", "gama delta"]).slotOf).toEqual([0, 1, 2]);
+  });
+});
+
+describe("SOLUTION_LAYER", () => {
+  it("matches the solutions layer however it is spelled", () => {
+    for (const n of ["Řešení", "řešení", "Reseni", "RESENI", "reseni 2", "ŘEŠENÍ"]) expect(SOLUTION_LAYER.test(n.normalize("NFC"))).toBe(true);
+    for (const n of ["Ucebnice", "layout", "Text", "sesit"]) expect(SOLUTION_LAYER.test(n)).toBe(false);
   });
 });

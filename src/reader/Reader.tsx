@@ -115,7 +115,8 @@ export function Reader({ id, query }: { id: string; query: URLSearchParams }) {
                   ))}
                   <div className="rd-page-inner" style={{ aspectRatio: `${p.w} / ${p.h}` }}>
                     {p.img && <img src={p.img} alt={`Strana ${p.name}`} draggable={false} />}
-                    {teacher && <SolutionLayer key={`${pi}-${revealPage}`} solutions={p.exercises.flatMap((e) => byEx.get(e.id) ?? [])} frame={[0, 0, p.w, p.h]} revealAll={revealPage} />}
+                    {teacher && <SolutionLayer key={`${pi}-${revealPage}`} solutions={p.exercises.flatMap((e) => byEx.get(e.id) ?? [])} frame={[0, 0, p.w, p.h]} revealAll={revealPage}
+                      solPage={p.imgSol ? { img: p.imgSol, w: p.w, h: p.h } : undefined} />}
                     {p.exercises.map((e) => (
                       <button key={e.id} className={`lupa ${side}`} aria-label={`Zvětšit úlohu ${e.n} na straně ${p.name}`} title={`Zvětšit úlohu ${e.n}`}
                         onClick={() => { setOpen({ page: pi, ex: e.id }); setRevealAll(false); }}

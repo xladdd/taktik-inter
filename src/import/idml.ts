@@ -11,6 +11,7 @@
 // - page topics use "NADPIS VLEVO SIPKA".
 
 import type { Box, Chapter, Exercise, Page, Solution } from "../lib/types";
+import { SOLUTION_LAYER } from "./match";
 
 export type IdmlFiles = Record<string, string>;
 
@@ -146,7 +147,7 @@ export function importIdml(files: IdmlFiles): ImportResult {
   const layers = new Map<string, string>();
   for (const l of Array.from(dm.getElementsByTagName("Layer"))) layers.set(l.getAttribute("Self") || "", l.getAttribute("Name") || "");
   const layerNames = [...layers.values()];
-  const solutionLayer = layerNames.find((n) => /re[sš]en[ií]/i.test(n.normalize("NFC")));
+  const solutionLayer = layerNames.find((n) => SOLUTION_LAYER.test(n.normalize("NFC")));
   const warnings: string[] = [];
   if (!solutionLayer) warnings.push("Nenašla se vrstva s řešeními (název obsahuje „řešení“). Řešení nebudou k dispozici.");
 
