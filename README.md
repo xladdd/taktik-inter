@@ -51,22 +51,32 @@ book on the same platform.
 
 ## 3. Import conventions (Taktik workbooks)
 
-- Exercise markers, tried in this order (the import log says which ones were found):
+- Exercise markers, by strength (the import log says which one was used):
   1. a linked graphic named `bublina*` with a number frame `1.` on it (grouped or overlapping);
-  2. a number frame (`1` or `1.`) anchored at the very start of the instruction text;
+  2. a label (`1`, `1.` or a letter `A`) in a frame anchored at the very start of the
+     instruction text;
   3. a stand-alone number frame with the instruction text starting right after it;
-  4. only on pages with none of the above: an instruction that starts with `1.`/`1)`.
-  Numbers must grow down the page: a weaker match whose number does not fit between the
-  stronger ones (digits in a table, number tiles) is dropped.
+  4. an instruction that starts with `1.`/`1)`.
+  The book's convention is the strongest kind that is common in it (found at least
+  3 times and at least as often as 15 % of the page count);
+  only that kind is used, so unit numbers, lesson tabs and table digits do not count. With
+  the weak kinds 3–4, the longest growing run of numbers on a page is kept.
+- No zoom-in where it is unclear: an exercise whose box is almost all one big illustration
+  (≥ 40 % of the page, e.g. "Watch the video" on a unit opener) gets no exercise box; the log
+  says how many. If that would hit over 40 % of exercises, nothing is dropped (the picture is
+  a page background).
 - Exercise box: from the marker down to the next marker in the same column. Markers side by
   side, or an exercise starting further right while this one still runs (also when the
   columns start at different heights), split the page into columns.
-- Solutions: every item on the layer whose name contains `řešení`/`reseni`. Text frames reveal
-  their text; lines/shapes reveal a coloured mark. A solution belongs to the exercise box that
+- Solutions: every item on the layer whose name contains `řešení`/`reseni` (books without one
+  get no solutions; the log says so). Text frames reveal their text; lines/shapes reveal a
+  coloured mark. A solution belongs to the exercise box that
   contains its centre, else the nearest box at the same height; otherwise it is flagged.
 - Chapter name: paragraph style `NADPIS VPRAVO ROH` (or any style named *kapitola/chapter*), on
   the page or its master; otherwise the short text that only some master pages carry (text on
-  most masters, like the book title, is skipped; capitals and shorter text preferred).
+  most masters, like the book title, is skipped; capitals and shorter text preferred);
+  otherwise the running head printed on the pages (short text at one spot near the top or
+  bottom edge that repeats on several pages but not on most of them).
   Page topic: `NADPIS VLEVO SIPKA`.
 - Reader spreads: InDesign facing pages if present, else 1 | 2–3 | 4–5 …
 

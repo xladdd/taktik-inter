@@ -91,6 +91,8 @@ function fixture2() {
     ${frame("i3", "L1", "h3", [320, 330, 900, 350])}
     ${frame("d1", "L1", "dg", [100, 100, 120, 120])}${frame("d2", "L1", "tx", [130, 100, 300, 120])}
     ${frame("r1", "L2", "sol", [400, 500, 420, 512])}
+    ${rect("pic", "L1", [0, 400, 600, 800], `<Image Self="pici"><Link Self="picl" LinkResourceURI="file:/links/ilustrace.psd"/></Image>`)}
+    ${frame("i4", "L1", "h4", [30, 600, 300, 620])}
   </Spread></idPkg:Spread>`;
   const anchored = (id: string, text: string) =>
     `<idPkg:Story ${ns}><Story Self="${id}"><ParagraphStyleRange><CharacterStyleRange><Group Self="${id}g"><TextFrame Self="${id}f" ParentStory="${id}n"/></Group><Content> </Content></CharacterStyleRange><CharacterStyleRange><Content>${text}</Content></CharacterStyleRange></ParagraphStyleRange></Story></idPkg:Story>`;
@@ -101,6 +103,7 @@ function fixture2() {
     "Stories/Story_h1.xml": anchored("h1", "ZAPIŠ POČET A POROVNEJ."), "Stories/Story_h1n.xml": story("h1n", "1"),
     "Stories/Story_h2.xml": anchored("h2", "NAPIŠ."), "Stories/Story_h2n.xml": story("h2n", "2"),
     "Stories/Story_h3.xml": anchored("h3", "SPOJ."), "Stories/Story_h3n.xml": story("h3n", "3"),
+    "Stories/Story_h4.xml": anchored("h4", "WATCH THE VIDEO."), "Stories/Story_h4n.xml": story("h4n", "4"),
     "Stories/Story_dg.xml": story("dg", "5"), "Stories/Story_tx.xml": story("tx", "jablek a hrušek"),
     "Stories/Story_sol.xml": story("sol", "3"),
   };
@@ -118,6 +121,10 @@ describe("importIdml, anchored-number layout", () => {
   it("finds anchored numbers (also in frames running past the page edge) and ignores digits in content", () => {
     expect(p.exercises.map((e) => e.n)).toEqual(["1", "2", "3"]);
     expect(r.stats.byKind).toEqual({ ukotvene: 3 });
+  });
+  it("gives no zoom-in to a label on a big illustration", () => {
+    expect(p.exercises.map((e) => e.n)).not.toContain("4");
+    expect(r.warnings.join(" ")).toMatch(/1 úloh na celostránkové ilustraci/);
   });
   it("reads the chapter from master text that only some masters carry", () => {
     expect(r.chapters.map((c) => c.name)).toEqual(["Číslice 6"]);

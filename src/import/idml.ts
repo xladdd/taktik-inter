@@ -29,6 +29,8 @@ export const MARKER_LABEL: Record<MarkerKind, string> = {
 
 const SHAPES = new Set(["Rectangle", "TextFrame", "Group", "Oval", "GraphicLine", "Polygon"]);
 const NUMBER = /^\d{1,2}\.?$/;
+// An anchored badge may also carry a letter ("A", "B" on extra pages).
+const ANCHOR_LABEL = /^(\d{1,2}|[A-Ha-h])\.?$/;
 const INLINE_NUMBER = /^(\d{1,2})[.)]\s*\p{L}/u;
 const hasWord = (t: string) => /\p{L}{3,}/u.test(t);
 export const CHAPTER_STYLE = "NADPIS VPRAVO ROH";
@@ -53,6 +55,9 @@ const inv = (m: Matrix): Matrix => {
   return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
 };
 const r1 = (v: number) => Math.round(v * 10) / 10;
+const area = (b: Box) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+const intersect = (a: Box, b: Box): Box => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+const clip = (b: Box, W: number, H: number) => intersect(b, [0, 0, W, H]);
 const overlaps = (a: Box, b: Box) => !(a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1]);
 const children = (el: Element) => Array.from(el.children);
 const tag = (el: Element) => el.localName || el.tagName.replace(/^.*:/, "");
@@ -122,13 +127,15 @@ function readStories(files: IdmlFiles): Map<string, StoryInfo> {
 const clean = (s: string) => s.replace(/[\u2028\u2029\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
 const titleCase = (s: string) => {
   const t = clean(s);
-  return t === t.toUpperCase() ? t.charAt(0) + t.slice(1).toLowerCase() : t.charAt(0).toUpperCase() + t.slice(1);
+  if (t !== t.toUpperCase()) return t.charAt(0).toUpperCase() + t.slice(1);
+  // "CHECKPOINT II" -> "Checkpoint II": a trailing roman numeral stays upper case.
+  return (t.charAt(0) + t.slice(1).toLowerCase()).replace(/\s([ivx]{1,4})$/, (m) => m.toUpperCase());
 };
 
 export interface ImportResult {
   chapters: Chapter[];
   pages: Page[];
-  stats: { exercises: number; solutions: number; unassigned: number; loose: number; pagesWithIssues: number; byKind: Partial<Record<MarkerKind, number>>; chapterSource: "styl" | "vzor" | "žádný" };
+  stats: { exercises: number; solutions: number; unassigned: number; loose: number; pagesWithIssues: number; byKind: Partial<Record<MarkerKind, number>>; chapterSource: "styl" | "vzor" | "záhlaví" | "žádný" };
   warnings: string[];
 }
 
@@ -193,6 +200,8 @@ export function importIdml(files: IdmlFiles): ImportResult {
 
   const pages: Page[] = [];
   const byKind: Partial<Record<MarkerKind, number>> = {};
+  const pending: { markers: Marker[]; W: number; H: number; content: Box[]; pictures: Box[]; textOf: (b: Box) => string }[] = [];
+  const heads: { key: string; text: string }[][] = [];
   const chapterNames: (string | null)[] = [];
 
   spreadSrcs.forEach((src, spreadIndex) => {
@@ -251,17 +260,22 @@ export function importIdml(files: IdmlFiles): ImportResult {
         }
       }
       const pageIndex = pages.length;
-      const markers = findMarkers(leaves, stories);
-      for (const m of markers) byKind[m.kind] = (byKind[m.kind] || 0) + 1;
-      const exercises: Exercise[] = layoutBoxes(markers.map((m) => m.b), W, H, leaves.map((l) => l.b)).map((box, i) => ({
-        id: `${pageIndex}-${i}`, n: markers[i].n.replace(/\.$/, ""), box, text: "", ...(markers[i].loose ? { loose: true } : {}),
-      }));
-
       const textOf = (box: Box) => clean(content
         .filter((it) => it.texts.length && !NUMBER.test(clean(it.texts.join(""))))
         .filter((it) => it.b[1] >= box[1] - 2 && it.b[1] < box[3])
         .map((it) => it.texts.join(" ")).join(" ")).slice(0, 1500);
-      for (const e of exercises) e.text = textOf(e.box);
+      // Exercises are laid out after all pages are read, once the book's convention is known.
+      pending.push({
+        markers: findMarkers(leaves, stories), W, H, content: leaves.map((l) => l.b), textOf,
+        // Big pictures on this page, including ones that span the spread from the other page.
+        pictures: spItems.filter((el) => el.getElementsByTagName("Link").length && layers.get(el.getAttribute("ItemLayer") || "") !== solutionLayer)
+          .map((el) => bbox(el, pm)).filter((r): r is Box => !!r)
+          .map((r) => clip([r[0] - gx0, r[1] - gy0, r[2] - gx0, r[3] - gy0], W, H)).filter((b) => area(b) >= W * H * 0.4),
+      });
+      // Running-head candidates: short text near the top or bottom edge of the page.
+      heads.push(leaves.filter((l) => l.type === "TextFrame" && hasWord(l.text) && l.text.length <= 40 && (l.b[3] < H * 0.1 || l.b[1] > H * 0.92))
+        .map((l) => ({ key: `${l.b[1] < H / 2 ? "t" : "b"}${Math.round(l.b[1] / 8)}`, text: l.text })));
+      const exercises: Exercise[] = [];
 
       const solutions: Solution[] = solutionLayer ? items.filter((it) => it.layer === solutionLayer).map((it) => {
         const text = clean(it.texts.join(" "));
@@ -286,6 +300,54 @@ export function importIdml(files: IdmlFiles): ImportResult {
     });
   });
 
+  // Exercises: the book's own convention is the strongest marker kind that is common in it;
+  // weaker kinds then only add noise (unit numbers, lesson tabs, table cells).
+  const counts = new Map<MarkerKind, number>();
+  for (const pp of pending) for (const m of pp.markers) counts.set(m.kind, (counts.get(m.kind) || 0) + 1);
+  const common = (k: MarkerKind) => (counts.get(k) || 0) >= Math.max(3, pages.length * 0.15);
+  const bookKind = KIND_ORDER.find(common) ?? KIND_ORDER.find((k) => counts.get(k));
+  const chosen = pending.map((pp) => {
+    const ms = pp.markers.filter((m) => m.kind === bookKind).sort(byY);
+    return bookKind === "cislo" || bookKind === "text" ? longestRun(ms) : ms;
+  });
+  // An exercise whose box is almost all one big illustration (a label like "Watch the video"
+  // on a full-page picture) has no clear area to zoom into: it gets no zoom-in. If that hit
+  // many exercises, the picture is a page background instead, and nothing is dropped.
+  const unclear = chosen.map((ms, i) => {
+    const pp = pending[i];
+    const boxes = layoutBoxes(ms.map((m) => m.b), pp.W, pp.H, pp.content);
+    return new Set(ms.filter((_, j) => pp.pictures.some((pic) => area(intersect(pic, boxes[j])) >= area(boxes[j]) * 0.8)));
+  });
+  const unclearCount = unclear.reduce((n, u) => n + u.size, 0);
+  const total = chosen.reduce((n, ms) => n + ms.length, 0);
+  const dropUnclear = unclearCount > 0 && unclearCount <= total * 0.4;
+  if (dropUnclear) warnings.push(`${unclearCount} úloh na celostránkové ilustraci (např. „Watch the video“) nemá výřez – není jasné, co zvětšit.`);
+  pending.forEach((pp, i) => {
+    const ms = dropUnclear ? chosen[i].filter((m) => !unclear[i].has(m)) : chosen[i];
+    for (const m of ms) byKind[m.kind] = (byKind[m.kind] || 0) + 1;
+    pages[i].exercises = layoutBoxes(ms.map((m) => m.b), pp.W, pp.H, pp.content).map((box, j) => ({
+      id: `${i}-${j}`, n: ms[j].n.replace(/\.$/, "").toUpperCase(), box, text: pp.textOf(box), ...(ms[j].loose ? { loose: true } : {}),
+    }));
+  });
+
+  // No chapter style and no master text: use the running head printed on the pages, the
+  // short text at one spot near the page edge that changes from section to section.
+  if (chapterSource === "žádný") {
+    const seen = new Map<string, number>();
+    heads.forEach((hs) => new Set(hs.map((h) => h.text)).forEach((t) => seen.set(t, (seen.get(t) || 0) + 1)));
+    const ok = (t: string) => (seen.get(t) || 0) >= 2 && (seen.get(t) || 0) <= pages.length * 0.5;
+    const cover = new Map<string, number>();
+    heads.forEach((hs) => new Set(hs.filter((h) => ok(h.text)).map((h) => h.key)).forEach((k) => cover.set(k, (cover.get(k) || 0) + 1)));
+    const best = [...cover].sort((a, b) => b[1] - a[1])[0];
+    if (best && best[1] >= pages.length * 0.3) {
+      heads.forEach((hs, i) => {
+        const h = hs.find((x) => x.key === best[0] && ok(x.text));
+        if (h) chapterNames[i] = titleCase(h.text);
+      });
+      chapterSource = "záhlaví";
+    }
+  }
+
   // Chapters: a new chapter starts where the corner heading changes.
   const chapters: Chapter[] = [];
   let current: string | null | undefined;
@@ -297,7 +359,7 @@ export function importIdml(files: IdmlFiles): ImportResult {
     }
     p.chapter = chapters.length - 1;
   });
-  if (chapters.some((c) => !c.found)) warnings.push("U některých kapitol se nenašel název (styl „" + CHAPTER_STYLE + "“ ani text na vzorových stranách). Doplňte ho v přehledu knihy.");
+  if (chapters.some((c) => !c.found)) warnings.push("U některých kapitol se nenašel název (styl „" + CHAPTER_STYLE + "“ ani text na vzorových stranách či v záhlaví). Doplňte ho v přehledu knihy.");
 
   let solutionsTotal = 0, unassigned = 0, pagesWithIssues = 0;
   for (const p of pages) {
@@ -385,7 +447,7 @@ export function findMarkers(leaves: Leaf[], stories: Map<string, StoryInfo>): Ma
   for (const l of instr) {
     const st = stories.get(l.story);
     const n = st?.lead ? clean(stories.get(st.lead)?.text || "") : "";
-    if (NUMBER.test(n)) found.push({ b: [l.b[0], l.b[1], l.b[0] + 20, l.b[1] + 20], n, kind: "ukotvene" });
+    if (ANCHOR_LABEL.test(n)) found.push({ b: [l.b[0], l.b[1], l.b[0] + 20, l.b[1] + 20], n, kind: "ukotvene" });
   }
   // 3. A stand-alone number with the instruction starting right after it on the same line.
   for (const n of nums) {
@@ -402,30 +464,12 @@ export function findMarkers(leaves: Leaf[], stories: Map<string, StoryInfo>): Ma
   // Same marker found twice: keep the first (strongest) one.
   const uniq: Marker[] = [];
   for (const m of found) if (!uniq.some((o) => Math.abs(o.b[0] - m.b[0]) < 25 && Math.abs(o.b[1] - m.b[1]) < 25)) uniq.push(m);
-  return checkSequence(uniq);
+  return uniq;
 }
 
 const KIND_ORDER: MarkerKind[] = ["bublina", "ukotvene", "cislo", "text"];
 const num = (m: Marker) => parseInt(m.n, 10);
 const byY = (a: Marker, b: Marker) => a.b[1] - b.b[1] || a.b[0] - b.b[0];
-
-/**
- * Exercise numbers grow down the page. The strongest kind on the page is trusted; a weaker
- * match (digits in a table, number tiles) is kept only if its number fits between them.
- * When only weak matches exist, the longest growing run of numbers is kept.
- */
-function checkSequence(ms: Marker[]): Marker[] {
-  const base = KIND_ORDER.find((k) => ms.some((m) => m.kind === k));
-  if (!base) return [];
-  let kept = ms.filter((m) => m.kind === base).sort(byY);
-  if (base === "cislo" || base === "text") kept = longestRun(kept);
-  for (const m of ms.filter((x) => x.kind !== base).sort(byY)) {
-    const before = kept.filter((k) => byY(k, m) < 0), after = kept.filter((k) => byY(k, m) > 0);
-    const lo = before.length ? num(before[before.length - 1]) : -Infinity, hi = after.length ? num(after[0]) : Infinity;
-    if (num(m) > lo && num(m) < hi) kept = [...kept, m].sort(byY);
-  }
-  return kept;
-}
 
 function longestRun(ms: Marker[]): Marker[] {
   const len = ms.map(() => 1), prev = ms.map(() => -1);

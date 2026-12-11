@@ -71,7 +71,7 @@ export function NewBook({ session }: { session: Session }) {
         `IDML: ${r.pages.length} stran, ${r.chapters.length} kapitol`,
         `Úlohy: ${r.stats.exercises}${r.stats.loose ? ` (z toho ${r.stats.loose} s neseskupeným číslem)` : ""}`,
         `Úlohy rozpoznány podle: ${Object.entries(r.stats.byKind).map(([k, v]) => `${MARKER_LABEL[k as MarkerKind]} (${v})`).join(", ") || "nic nenalezeno"}`,
-        `Názvy kapitol: ${r.stats.chapterSource === "styl" ? "podle odstavcového stylu" : r.stats.chapterSource === "vzor" ? "podle textu na vzorových stranách" : "nenalezeny"}`,
+        `Názvy kapitol: ${r.stats.chapterSource === "styl" ? "podle odstavcového stylu" : r.stats.chapterSource === "vzor" ? "podle textu na vzorových stranách" : r.stats.chapterSource === "záhlaví" ? "podle záhlaví stran" : "nenalezeny"}`,
         `Řešení: ${r.stats.solutions}, ke kontrole ${r.stats.unassigned} na ${r.stats.pagesWithIssues} stranách`,
         ...r.warnings,
       ];
