@@ -88,7 +88,7 @@ function fixture2() {
     <Page Self="p1" Name="12" AppliedMaster="m2" GeometricBounds="0 0 800 600" ItemTransform="1 0 0 1 0 0"/>
     ${frame("i1", "L1", "h1", [30, 40, 560, 60])}
     ${frame("i2", "L1", "h2", [30, 300, 280, 320])}
-    ${frame("i3", "L1", "h3", [320, 330, 560, 350])}
+    ${frame("i3", "L1", "h3", [320, 330, 900, 350])}
     ${frame("d1", "L1", "dg", [100, 100, 120, 120])}${frame("d2", "L1", "tx", [130, 100, 300, 120])}
     ${frame("r1", "L2", "sol", [400, 500, 420, 512])}
   </Spread></idPkg:Spread>`;
@@ -115,7 +115,7 @@ function fixture2() {
 describe("importIdml, anchored-number layout", () => {
   const r = importIdml(fixture2());
   const p = r.pages[0];
-  it("finds anchored numbers and ignores digits in content", () => {
+  it("finds anchored numbers (also in frames running past the page edge) and ignores digits in content", () => {
     expect(p.exercises.map((e) => e.n)).toEqual(["1", "2", "3"]);
     expect(r.stats.byKind).toEqual({ ukotvene: 3 });
   });

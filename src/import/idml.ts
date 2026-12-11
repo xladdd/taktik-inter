@@ -201,19 +201,31 @@ export function importIdml(files: IdmlFiles): ImportResult {
     const sp = parse(xml).getElementsByTagName("Spread")[0];
     if (!sp) return;
     const spItems = children(sp).filter((c) => SHAPES.has(tag(c)));
-    for (const pageEl of children(sp).filter((c) => tag(c) === "Page")) {
-      const pm = inv(mat(pageEl.getAttribute("ItemTransform")));
-      const gb = (pageEl.getAttribute("GeometricBounds") || "0 0 841.89 595.28").split(/\s+/).map(Number);
-      const [gy0, gx0, gy1, gx1] = gb;
-      const W = gx1 - gx0, H = gy1 - gy0;
+    const pageEls = children(sp).filter((c) => tag(c) === "Page");
+    const frames = pageEls.map((pageEl) => {
+      const [gy0, gx0, gy1, gx1] = (pageEl.getAttribute("GeometricBounds") || "0 0 841.89 595.28").split(/\s+/).map(Number);
+      return { pm: inv(mat(pageEl.getAttribute("ItemTransform"))), gx0, gy0, W: gx1 - gx0, H: gy1 - gy0 };
+    });
+    // Each item belongs to the page it overlaps most (text frames often run past the page edge).
+    const owner = new Map<Element, number>();
+    for (const el of spItems) {
+      let best = -1, most = -0.5; // zero-width items (vertical lines) count when they touch the page
+      frames.forEach((f, k) => {
+        const r = bbox(el, f.pm);
+        const ov = r ? Math.min(r[2] - f.gx0, f.W) - Math.max(r[0] - f.gx0, 0) : -Infinity;
+        if (ov > most) { most = ov; best = k; }
+      });
+      owner.set(el, best);
+    }
+    pageEls.forEach((pageEl, pageNo) => {
+      const { pm, gx0, gy0, W, H } = frames[pageNo];
 
       const items: Item[] = [];
       for (const el of spItems) {
+        if (owner.get(el) !== pageNo) continue;
         const raw = bbox(el, pm);
         if (!raw) continue;
         const b: Box = [raw[0] - gx0, raw[1] - gy0, raw[2] - gx0, raw[3] - gy0];
-        const cx = (b[0] + b[2]) / 2;
-        if (cx < 0 || cx > W) continue;
         const frames = tag(el) === "TextFrame" ? [el] : Array.from(el.getElementsByTagName("TextFrame"));
         const storyIds = frames.map((f) => f.getAttribute("ParentStory") || "").filter(Boolean);
         items.push({
@@ -271,7 +283,7 @@ export function importIdml(files: IdmlFiles): ImportResult {
         w: r1(W), h: r1(H), exercises, solutions,
         text: clean(content.map((it) => it.texts.join(" ")).join(" ")).slice(0, 4000),
       });
-    }
+    });
   });
 
   // Chapters: a new chapter starts where the corner heading changes.
