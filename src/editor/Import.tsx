@@ -38,7 +38,7 @@ async function renderAndUpload(
   const first = book.pages[0];
   const pdf = await openPdf(file, { w: first.w, h: first.h }, book.pages.map((p) => p.text));
   const layered = !!pdf.layerCfg;
-  const notes = (solutions ? pdf.notes.map((n) => `PDF s řešením – ${n.charAt(0).toLowerCase()}${n.slice(1)}`) : [...pdf.notes]);
+  const notes = (solutions ? pdf.notes.map((n) => `PDF s řešením – ${/^[A-ZÁ-Ž][a-zá-ž]/.test(n) ? n.charAt(0).toLowerCase() + n.slice(1) : n}`) : [...pdf.notes]);
   const hasSol = (i: number) => book.pages[i].solutions.length > 0;
   // Pages without solutions look the same in both PDFs: skip them.
   const todo = pdf.plan.map((p, i) => ({ p, i })).filter((x) => x.p && (!solutions || hasSol(x.i)));
