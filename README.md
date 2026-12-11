@@ -108,4 +108,5 @@ Routes: `/` shelf of published books · `/kniha/<id>` reader · `/editor` engine
 ## 5. Hosting
 
 Vercel project `taktik-inter` (linked to this repository) with the Blob store `taktik-inter-blob`
-(region fra1) connected; `BLOB_READ_WRITE_TOKEN` is set by the connection. Every push deploys.
+(region fra1) connected; `BLOB_READ_WRITE_TOKEN` is set by the connection. `main` is the only
+branch and the production branch: every push to it deploys https://taktik-inter.vercel.app.
