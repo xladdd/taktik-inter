@@ -3,6 +3,7 @@ import { detectTrim } from "../src/import/trim";
 import { alignPages, pageSlots, SOLUTION_LAYER } from "../src/import/match";
 import { bonusPrompt, bonusSlots, bonusTitleFromHtml, suggestIdeas } from "../src/lib/bonus";
 import { slugify, spreadsOf } from "../src/lib/book";
+import { withTimeout } from "../src/lib/timeout";
 import type { Book, Page } from "../src/lib/types";
 
 const page = (index: number, extra: Partial<Page> = {}): Page => ({
@@ -105,5 +106,17 @@ describe("SOLUTION_LAYER", () => {
   it("matches the solutions layer however it is spelled", () => {
     for (const n of ["Řešení", "řešení", "Reseni", "RESENI", "reseni 2", "ŘEŠENÍ"]) expect(SOLUTION_LAYER.test(n.normalize("NFC"))).toBe(true);
     for (const n of ["Ucebnice", "layout", "Text", "sesit"]) expect(SOLUTION_LAYER.test(n)).toBe(false);
+  });
+});
+
+describe("withTimeout", () => {
+  it("passes the result through when the task is quick", async () => {
+    await expect(withTimeout(async () => 7, 1000, "pomalé")).resolves.toBe(7);
+  });
+  it("rejects with the message and aborts the task when it stalls", async () => {
+    let aborted = false;
+    const stalled = (signal: AbortSignal) => new Promise<never>(() => { signal.addEventListener("abort", () => { aborted = true; }); });
+    await expect(withTimeout(stalled, 20, "pomalé")).rejects.toThrow("pomalé");
+    expect(aborted).toBe(true);
   });
 });

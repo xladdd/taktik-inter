@@ -1,4 +1,5 @@
 import type { Book, BookSummary, PublishedBook } from "./types";
+import { withTimeout } from "./timeout";
 
 export interface Session { editor: boolean; passwordSet: boolean; lockedWithoutPassword: boolean; storage: "blob" | "local" | "missing" }
 
@@ -22,14 +23,22 @@ export const api = {
   publish: (id: string) => call<{ version: number; publishedAt: string }>(`/api/publish?id=${encodeURIComponent(id)}`, { method: "POST" }),
 };
 
+/** Longest wait for one file upload before giving up with an error. */
+export const UPLOAD_TIMEOUT_MS = 90_000;
+const UPLOAD_TIMEOUT_MESSAGE = "Nahrání souboru trvá příliš dlouho (přes 90 s). Zkontrolujte připojení k internetu a zkuste to znovu.";
+
 /** Uploads a file straight from the browser to storage and returns its public URL. */
 export async function uploadFile(storage: Session["storage"], pathname: string, body: Blob, contentType: string): Promise<string> {
+  return withTimeout((signal) => uploadOnce(storage, pathname, body, contentType, signal), UPLOAD_TIMEOUT_MS, UPLOAD_TIMEOUT_MESSAGE);
+}
+
+async function uploadOnce(storage: Session["storage"], pathname: string, body: Blob, contentType: string, signal: AbortSignal): Promise<string> {
   if (storage === "blob") {
     const { upload } = await import("@vercel/blob/client");
-    const r = await upload(pathname, body, { access: "public", handleUploadUrl: "/api/upload", contentType });
+    const r = await upload(pathname, body, { access: "public", handleUploadUrl: "/api/upload", contentType, abortSignal: signal });
     return r.url;
   }
-  const r = await fetch(`/api/upload?path=${encodeURIComponent(pathname)}`, { method: "PUT", body, headers: { "content-type": contentType } });
+  const r = await fetch(`/api/upload?path=${encodeURIComponent(pathname)}`, { method: "PUT", body, headers: { "content-type": contentType }, signal });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((data as { error?: string }).error || "Nahrání se nezdařilo.");
   return (data as { url: string }).url;
