@@ -162,7 +162,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .rd-page-inner > img { display: block; width: 100%; height: auto; }
 .rd-page-inner { container-type: inline-size; }
 .lupa { position: absolute; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; margin-top: -2px; padding: 0; border: 0; border-radius: 999px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.25); color: var(--orange); }
-.lupa.l { left: 0.6%; } .lupa.r { right: 0.6%; }
+.lupa.l { left: 0; transform: translateX(-50%); } .lupa.r { right: 0; transform: translateX(50%); } /* on the page edge, clear of exercise badges */
 .lupa:hover, .lupa:focus-visible { background: var(--orange); color: #fff; }
 .mark { position: absolute; display: grid; place-items: center; width: 56px; height: 46px; border: 0; padding: 0; background: var(--orange); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.2); transition: transform .15s; z-index: 0; }
 .mark.l { right: 100%; border-radius: 12px 0 0 12px; padding-right: 6px; }
@@ -223,4 +223,5 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
   .rd-hint { display: none; }
   .mark { width: 40px; height: 40px; z-index: 2; }
   .mark.r, .mark.l { left: auto; right: 0; border-radius: 12px 0 0 12px; padding: 0; }
+  .lupa.l { left: 2px; transform: none; } .lupa.r { right: 2px; transform: none; }
 }

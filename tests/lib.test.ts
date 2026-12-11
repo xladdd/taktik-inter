@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detectTrim } from "../src/import/trim";
+import { alignPages, pageSlots } from "../src/import/match";
 import { bonusPrompt, bonusSlots, bonusTitleFromHtml, suggestIdeas } from "../src/lib/bonus";
 import { slugify, spreadsOf } from "../src/lib/book";
 import type { Book, Page } from "../src/lib/types";
@@ -69,5 +70,33 @@ describe("slot coverage", () => {
     b.bonuses = [{ id: "x", page: 3, title: "", url: "", uploadedAt: "" }];
     expect(slotDone(b, 2)).toBe(true);
     expect(slotDone(b, 5)).toBe(false);
+  });
+});
+
+describe("pageSlots", () => {
+  const A4 = { w: 595.3, h: 841.9 };
+  it("handles exports, marks and spreads", () => {
+    expect(pageSlots([0, 0, 595.3, 841.9], A4)).toEqual([[0, 0, 595.3, 841.9]]);
+    const [m] = pageSlots([0, 0, 653.6, 900.2], A4);
+    expect(m[0]).toBeCloseTo(29.15); expect(m[3]).toBeCloseTo(871.05);
+    const s = pageSlots([0, 0, 1190.6, 841.9], A4);
+    expect(s).toHaveLength(2); expect(s[1][0]).toBeCloseTo(595.3);
+    const sm = pageSlots([0, 0, 1248.9, 900.2], A4);
+    expect(sm[0][0]).toBeCloseTo(29.15); expect(sm[1][2]).toBeCloseTo(1219.75);
+  });
+  it("prefers a real trim box nearby", () => {
+    expect(pageSlots([0, 0, 653.6, 900.2], A4, [[20, 29, 615.3, 870.9]])).toEqual([[20, 29, 615.3, 870.9]]);
+  });
+});
+
+describe("alignPages", () => {
+  it("skips covers and inserts and keeps order", () => {
+    const idml = ["sčítání jablek hrušek", "odčítání kaštanů", "barvy duhy červená", "zebry ohrada"];
+    const slots = ["obálka matika", "obsah jméno škola", "sčítání jablek hrušek matika", "odčítání kaštanů",
+      "tangram mince žetony", "tangram mince žetony", "barvy duhy červená", "zebry ohrada", "obálka zadní"];
+    expect(alignPages(idml, slots).slotOf).toEqual([2, 3, 6, 7]);
+  });
+  it("places pages without text by order", () => {
+    expect(alignPages(["alfa beta", "", "gama delta"], ["alfa beta", "obrázek", "gama delta"]).slotOf).toEqual([0, 1, 2]);
   });
 });

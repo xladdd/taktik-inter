@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { applyFix, assign, importIdml, suggestFix } from "../src/import/idml";
+import { applyFix, assign, importIdml, layoutBoxes, suggestFix } from "../src/import/idml";
 
 const rect = (self: string, layer: string, [x0, y0, x1, y1]: number[], inner = "") =>
   `<Rectangle Self="${self}" ItemLayer="${layer}" ItemTransform="1 0 0 1 0 0"><Properties><PathGeometry><GeometryPathType><PathPointArray>
@@ -73,5 +73,73 @@ describe("importIdml", () => {
   });
   it("rejects files that are not IDML", () => {
     expect(() => importIdml({})).toThrow(/designmap/);
+  });
+});
+
+// Second layout: the number badge is a frame anchored at the start of the instruction text,
+// chapter names are plain text on master pages (no styles), digits in tiles are not exercises.
+function fixture2() {
+  const ns = `xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging"`;
+  const designmap = `<?xml version="1.0"?><Document ${ns}>
+    <Layer Self="L1" Name="Ucebnice"/><Layer Self="L2" Name="Reseni"/>
+    ${["m1", "m2", "m3"].map((m) => `<idPkg:MasterSpread src="MasterSpreads/MasterSpread_${m}.xml"/>`).join("")}
+    <idPkg:Spread src="Spreads/Spread_s1.xml"/></Document>`;
+  const spread = `<idPkg:Spread ${ns}><Spread Self="s1">
+    <Page Self="p1" Name="12" AppliedMaster="m2" GeometricBounds="0 0 800 600" ItemTransform="1 0 0 1 0 0"/>
+    ${frame("i1", "L1", "h1", [30, 40, 560, 60])}
+    ${frame("i2", "L1", "h2", [30, 300, 280, 320])}
+    ${frame("i3", "L1", "h3", [320, 330, 560, 350])}
+    ${frame("d1", "L1", "dg", [100, 100, 120, 120])}${frame("d2", "L1", "tx", [130, 100, 300, 120])}
+    ${frame("r1", "L2", "sol", [400, 500, 420, 512])}
+  </Spread></idPkg:Spread>`;
+  const anchored = (id: string, text: string) =>
+    `<idPkg:Story ${ns}><Story Self="${id}"><ParagraphStyleRange><CharacterStyleRange><Group Self="${id}g"><TextFrame Self="${id}f" ParentStory="${id}n"/></Group><Content> </Content></CharacterStyleRange><CharacterStyleRange><Content>${text}</Content></CharacterStyleRange></ParagraphStyleRange></Story></idPkg:Story>`;
+  const master = (id: string, texts: string[]) =>
+    `<idPkg:MasterSpread ${ns}><MasterSpread Self="${id}">${texts.map((_, i) => frame(`${id}f${i}`, "L1", `${id}s${i}`, [10, 10 + i * 20, 200, 25 + i * 20])).join("")}</MasterSpread></idPkg:MasterSpread>`;
+  const files: Record<string, string> = {
+    "designmap.xml": designmap, "Spreads/Spread_s1.xml": spread,
+    "Stories/Story_h1.xml": anchored("h1", "ZAPIŠ POČET A POROVNEJ."), "Stories/Story_h1n.xml": story("h1n", "1"),
+    "Stories/Story_h2.xml": anchored("h2", "NAPIŠ."), "Stories/Story_h2n.xml": story("h2n", "2"),
+    "Stories/Story_h3.xml": anchored("h3", "SPOJ."), "Stories/Story_h3n.xml": story("h3n", "3"),
+    "Stories/Story_dg.xml": story("dg", "5"), "Stories/Story_tx.xml": story("tx", "jablek a hrušek"),
+    "Stories/Story_sol.xml": story("sol", "3"),
+  };
+  const masters: Record<string, string[]> = { m1: ["MATIKA A JÁ", "Jak pracovat"], m2: ["MATIKA A JÁ", "ČÍSLICE 6", "Ve škole se učíme spolupracovat."], m3: ["MATIKA A JÁ", "ČÍSLICE 7"] };
+  for (const [id, texts] of Object.entries(masters)) {
+    files[`MasterSpreads/MasterSpread_${id}.xml`] = master(id, texts);
+    texts.forEach((t, i) => { files[`Stories/Story_${id}s${i}.xml`] = story(`${id}s${i}`, t); });
+  }
+  return files;
+}
+
+describe("importIdml, anchored-number layout", () => {
+  const r = importIdml(fixture2());
+  const p = r.pages[0];
+  it("finds anchored numbers and ignores digits in content", () => {
+    expect(p.exercises.map((e) => e.n)).toEqual(["1", "2", "3"]);
+    expect(r.stats.byKind).toEqual({ ukotvene: 3 });
+  });
+  it("reads the chapter from master text that only some masters carry", () => {
+    expect(r.chapters.map((c) => c.name)).toEqual(["Číslice 6"]);
+    expect(r.stats.chapterSource).toBe("vzor");
+  });
+  it("splits columns and assigns the solution to the right column", () => {
+    const [, e2, e3] = p.exercises;
+    expect(e2.box[2]).toBeLessThan(e3.box[0]);
+    expect(assign(p).byEx.get(e3.id)!.map((s) => s.id)).toEqual(["r1"]);
+  });
+});
+
+describe("layoutBoxes", () => {
+  it("keeps a single column full width", () => {
+    const b = layoutBoxes([[30, 40, 50, 60], [30, 300, 50, 320]], 600, 800);
+    expect(b[0]).toEqual([26, 34, 570, 294]);
+    expect(b[1][3]).toBe(750);
+  });
+  it("narrows an exercise when the next one starts in a column to its right", () => {
+    const b = layoutBoxes([[30, 40, 50, 60], [360, 110, 380, 130], [30, 360, 50, 380]], 600, 800);
+    expect(b[0][2]).toBe(354); // beside exercise 2
+    expect(b[0][3]).toBe(354); // until exercise 3 below it
+    expect(b[1][3]).toBe(354); // exercise 3 spans the full width
   });
 });

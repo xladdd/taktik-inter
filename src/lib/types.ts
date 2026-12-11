@@ -66,6 +66,8 @@ export interface PdfInfo {
   trim: Box;
   pages: number;
   renderWidth: number;
+  /** PDF pages not used for any IDML page (covers, inserts). */
+  unused?: number[];
 }
 
 export interface Book {

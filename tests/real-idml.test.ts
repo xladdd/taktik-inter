@@ -12,7 +12,10 @@ describe.skipIf(!dir)("real IDML", () => {
     for (const sub of ["Spreads", "Stories", "MasterSpreads"]) for (const f of readdirSync(join(dir!, sub))) files[`${sub}/${f}`] = readFileSync(join(dir!, sub, f), "utf8");
     const r = importIdml(files);
     console.log(JSON.stringify(r.stats), r.chapters.map((c) => c.name), r.warnings);
-    console.log(r.pages.slice(17, 20).map((p) => [p.name, p.title, p.exercises.map((e) => e.n + ":" + e.text.slice(0, 40))]));
+    if (process.env.IDML_DUMP) {
+      const { writeFileSync } = require("node:fs") as typeof import("node:fs");
+      writeFileSync(process.env.IDML_DUMP, JSON.stringify(r));
+    }
     expect(r.pages.length).toBeGreaterThan(0);
   });
 });

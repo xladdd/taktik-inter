@@ -13,13 +13,16 @@ interface LayerProps {
 }
 
 /** Click-to-reveal answers. Hidden answers are invisible click targets on the blank spot. */
+const area = (b: Box) => (b[2] - b[0]) * (b[3] - b[1]);
+
 export function SolutionLayer({ solutions, frame, revealAll, hints }: LayerProps) {
   const [shown, setShown] = useState<Record<string, boolean>>({});
   const [x0, y0, x1, y1] = frame;
   const bw = x1 - x0, bh = y1 - y0;
   return (
     <>
-      {solutions.map((s) => {
+      {/* Larger areas first, so smaller answers lying on top of them stay clickable. */}
+      {[...solutions].sort((a, b) => area(b.b) - area(a.b)).map((s) => {
         const open = revealAll || !!shown[s.id];
         const h = s.b[3] - s.b[1];
         const thin = s.kind === "shape" && h < 4;

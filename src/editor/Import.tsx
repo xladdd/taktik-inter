@@ -5,7 +5,7 @@ import { issuesOf, slugify } from "../lib/book";
 import { bonusSlots } from "../lib/bonus";
 import { navigate } from "../lib/router";
 import type { Book, Page, PdfInfo } from "../lib/types";
-import { importIdml, type IdmlFiles } from "../import/idml";
+import { importIdml, MARKER_LABEL, type IdmlFiles, type MarkerKind } from "../import/idml";
 import type { DraftApi } from "./Editor";
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
@@ -28,20 +28,21 @@ async function renderAndUpload(
 ): Promise<{ info: PdfInfo; notes: string[] }> {
   const { openPdf, renderPage } = await import("../import/pdf");
   const first = book.pages[0];
-  const pdf = await openPdf(file, { w: first.w, h: first.h });
-  const notes: string[] = [];
-  if (pdf.info.pages !== book.pages.length) notes.push(`Pozor: PDF má ${pdf.info.pages} stran, IDML ${book.pages.length}. Strany se párují podle pořadí.`);
-  const total = Math.min(pdf.info.pages, book.pages.length);
+  const pdf = await openPdf(file, { w: first.w, h: first.h }, book.pages.map((p) => p.text));
+  const notes = [...pdf.notes];
+  const todo = pdf.plan.map((p, i) => ({ p, i })).filter((x) => x.p);
+  const total = todo.length;
   const stamp = Date.now().toString(36);
   let pending: Promise<void> = Promise.resolve();
-  for (let i = 0; i < total; i++) {
-    const { full, thumb } = await renderPage(pdf, i + 1);
+  let done = 0;
+  for (const { p, i } of todo) {
+    const { full, thumb } = await renderPage(pdf, p!.page, p!.box);
     await pending; // at most one page uploading while the next renders
     const n = String(i + 1).padStart(3, "0");
     pending = Promise.all([
       uploadFile(storage, `books/${book.id}/pages/p${n}-${stamp}.jpg`, full, "image/jpeg"),
       uploadFile(storage, `books/${book.id}/pages/p${n}-${stamp}-t.jpg`, thumb, "image/jpeg"),
-    ]).then(([img, th]) => { onPage(i, img, th); onProgress(i + 1, total); });
+    ]).then(([img, th]) => { onPage(i, img, th); onProgress(++done, total); });
   }
   await pending;
   await pdf.close();
@@ -68,7 +69,9 @@ export function NewBook({ session }: { session: Session }) {
       if (!r.pages.length) throw new Error("V IDML se nenašly žádné strany.");
       const notes = [
         `IDML: ${r.pages.length} stran, ${r.chapters.length} kapitol`,
-        `Úlohy: ${r.stats.exercises} (z toho ${r.stats.loose} s neseskupeným číslem)`,
+        `Úlohy: ${r.stats.exercises}${r.stats.loose ? ` (z toho ${r.stats.loose} s neseskupeným číslem)` : ""}`,
+        `Úlohy rozpoznány podle: ${Object.entries(r.stats.byKind).map(([k, v]) => `${MARKER_LABEL[k as MarkerKind]} (${v})`).join(", ") || "nic nenalezeno"}`,
+        `Názvy kapitol: ${r.stats.chapterSource === "styl" ? "podle odstavcového stylu" : r.stats.chapterSource === "vzor" ? "podle textu na vzorových stranách" : "nenalezeny"}`,
         `Řešení: ${r.stats.solutions}, ke kontrole ${r.stats.unassigned} na ${r.stats.pagesWithIssues} stranách`,
         ...r.warnings,
       ];
@@ -88,7 +91,7 @@ export function NewBook({ session }: { session: Session }) {
         if (d - lastSave >= 15) { lastSave = d; api.save({ ...book, pages }).catch(() => {}); }
       }, (i, img, thumb) => { pages[i] = { ...pages[i], img, thumb }; });
       pdfNotes.forEach(add);
-      const pdfNote = `PDF: ${info.kind === "print" ? "tiskové (se spadávkou a značkami)" : "běžný export"}, ořez ${mm(info.trim[2] - info.trim[0])} × ${mm(info.trim[3] - info.trim[1])} mm`;
+      const pdfNote = `Ořez na čistý formát ${mm(info.trim[2] - info.trim[0])} × ${mm(info.trim[3] - info.trim[1])} mm`;
       add(pdfNote);
       await api.save({ ...book, pages, pdf: info, log: [...notes, ...pdfNotes, pdfNote] });
       add("Hotovo.");
@@ -110,7 +113,7 @@ export function NewBook({ session }: { session: Session }) {
               <input type="file" accept=".idml" onChange={(e) => setIdml(e.target.files?.[0] ?? null)} disabled={busy} />
             </label>
             <label className="drop grow" style={{ flexBasis: 220 }}>
-              <b className="bitter">PDF stran (.pdf)</b><br /><span style={{ fontSize: 11, color: "var(--muted)" }}>Tiskové i běžné; značky se oříznou</span>
+              <b className="bitter">PDF stran (.pdf)</b><br /><span style={{ fontSize: 11, color: "var(--muted)" }}>Tiskové i běžné, strany i dvoustrany; značky se oříznou, obálka se přeskočí</span>
               <input type="file" accept="application/pdf,.pdf" onChange={(e) => setPdf(e.target.files?.[0] ?? null)} disabled={busy} />
             </label>
           </div>
@@ -172,8 +175,9 @@ export function Sources({ d }: { d: DraftApi }) {
           {p ? (
             <dl className="kv">
               <dt>{p.name}</dt><dd>{mb(p.size)}</dd>
-              <dt>Typ PDF</dt><dd>{p.kind === "print" ? "tiskové" : "export"}</dd>
+              <dt>Typ PDF</dt><dd>{p.kind === "print" ? "se spadávkou / značkami" : "bez značek"}</dd>
               <dt>Ořez na čistý formát</dt><dd>{mm(p.trim[2] - p.trim[0])} × {mm(p.trim[3] - p.trim[1])} mm</dd>
+              {p.unused && p.unused.length > 0 && <><dt>Nepoužité strany PDF</dt><dd>{p.unused.length} (obálka, přílohy…)</dd></>}
               <dt>Tiskové značky ve výsledku</dt><dd style={{ color: "var(--teal)" }}>žádné</dd>
               <dt>Šířka obrázku strany</dt><dd>{p.renderWidth} px</dd>
             </dl>

@@ -8,8 +8,10 @@ book on the same platform.
 
 ## 1. Requirements
 
-- **Import**: IDML + PDF. The PDF may be a print PDF (bleed, printer's marks) or a plain export;
-  published page images never show printer's marks. Engineers can replace the PDF with a
+- **Import**: IDML + PDF. The PDF may be a print PDF (bleed, printer's marks) or a plain export,
+  single pages or spreads, and may include pages that are not in the IDML (covers, inserts);
+  published page images never show printer's marks. Book layouts differ, so detection tries
+  several known patterns and reports which one it used. Engineers can replace the PDF with a
   better one without losing any edits.
 - **Automatic structure**: chapters, page titles, exercises (number bubbles), exercise boxes and
   solution reveals from the solutions layer. Anything that cannot be placed is flagged.
@@ -21,7 +23,8 @@ book on the same platform.
 - **Publishing**: onto this platform (no export/handoff). Readers see only the latest
   published version.
 - **Reader**: textbook first. Bonuses are bookmark tabs peeking out behind the page. Teacher
-  mode reveals answers in the zoomed exercise, pupil mode hides them. Czech UI.
+  mode reveals an answer by clicking its place on the page (or in the zoomed exercise), pupil
+  mode hides them. Czech UI.
 - Light and fast on old school PCs and tablets; usable at phone width and by keyboard.
 
 ## 2. Decisions
@@ -30,8 +33,10 @@ book on the same platform.
 - **Processing happens in the browser** (JSZip + DOMParser for IDML, pdf.js for the PDF). Print
   PDFs are 80+ MB, far above the Vercel function body limit; only page JPEGs (1600 px wide +
   240 px thumbnails) and JSON are uploaded.
-- **Trim**: the PDF's `/TrimBox` matching the IDML page size; otherwise the IDML page size
-  centred in the PDF page; a PDF whose page already equals the IDML size is used as is.
+- **Trim and page pairing**: each PDF page is split into one or two page areas (spreads), each
+  the IDML page size centred in the page (or a matching `/TrimBox` from the file). Areas are
+  paired with IDML pages by their words with an order-keeping alignment, so covers and inserts
+  are skipped; unused PDF pages and unmatched IDML pages are listed in the import log.
 - **Storage**: Vercel Blob (`BLOB_READ_WRITE_TOKEN`), public blobs. Every JSON write uses a new
   pathname (no stale CDN reads): `books/<id>/draft/<ts>.json` (latest wins, two kept),
   `books/<id>/published/<version>-<ts>.json`, `books/<id>/pages/*`, `books/<id>/bonus/*`.
@@ -46,14 +51,23 @@ book on the same platform.
 
 ## 3. Import conventions (Taktik workbooks)
 
-- Exercise marker: a linked graphic named `bublina*` plus a number text frame `1.`; grouped or
-  just overlapping. The exercise box runs from the marker to the next marker (last one to the
-  page bottom), full content width.
+- Exercise markers, tried in this order (the import log says which ones were found):
+  1. a linked graphic named `bublina*` with a number frame `1.` on it (grouped or overlapping);
+  2. a number frame (`1` or `1.`) anchored at the very start of the instruction text;
+  3. a stand-alone number frame with the instruction text starting right after it;
+  4. only on pages with none of the above: an instruction that starts with `1.`/`1)`.
+  Numbers must grow down the page: a weaker match whose number does not fit between the
+  stronger ones (digits in a table, number tiles) is dropped.
+- Exercise box: from the marker down to the next marker in the same column. Markers side by
+  side, or an exercise starting further right while this one still runs (also when the
+  columns start at different heights), split the page into columns.
 - Solutions: every item on the layer whose name contains `řešení`/`reseni`. Text frames reveal
-  their text; lines/shapes reveal a coloured mark. A solution belongs to the exercise whose box
-  contains its vertical centre; otherwise it is flagged.
-- Chapter name: paragraph style `NADPIS VPRAVO ROH` (usually on master pages); page topic:
-  `NADPIS VLEVO SIPKA`.
+  their text; lines/shapes reveal a coloured mark. A solution belongs to the exercise box that
+  contains its centre, else the nearest box at the same height; otherwise it is flagged.
+- Chapter name: paragraph style `NADPIS VPRAVO ROH` (or any style named *kapitola/chapter*), on
+  the page or its master; otherwise the short text that only some master pages carry (text on
+  most masters, like the book title, is skipped; capitals and shorter text preferred).
+  Page topic: `NADPIS VLEVO SIPKA`.
 - Reader spreads: InDesign facing pages if present, else 1 | 2–3 | 4–5 …
 
 ## 4. Development
